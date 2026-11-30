@@ -1033,7 +1033,11 @@ def _swift_extension_methods(paths: list[Path], type_name: str) -> set[str]:
 def missing_custom_implementations(root: Path | None = None) -> tuple[str, ...]:
     root = root or Path.cwd()
     missing: list[str] = []
-    ts_stems = {"account_moves": "account-moves", "project_tasks": "tasks"}
+    ts_stems = {
+        "account_moves": "account-moves",
+        "project_tasks": "tasks",
+        "sale_orders": "sale-orders",
+    }
     for spec in _load_specs(root):
         python_path = root / "src/vodoo" / f"{spec.namespace}.py"
         async_path = root / "src/vodoo/aio" / f"{spec.namespace}.py"

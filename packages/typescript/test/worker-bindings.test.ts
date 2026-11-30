@@ -4,6 +4,7 @@ import {
   ConfigurationError,
   OdooClient,
   type OdooProtocol,
+  type OdooVpcBinding,
   type OdooWorkerBindings,
 } from "../src/index.js";
 import { headersOf, jsonResponse, makeFetch } from "./helpers.js";
@@ -131,5 +132,48 @@ describe("OdooClient.fromBindings", () => {
     ).toThrow(
       new ConfigurationError(`Missing required Odoo Worker binding: ${name}`),
     );
+  });
+
+  it("sends every request through a Workers VPC binding", async () => {
+    const mock = makeFetch([jsonResponse([{ id: 11 }])]);
+    // Like workerd bindings, this fetch fails when it is called detached.
+    class FakeVpcBinding {
+      readonly calls: unknown[] = [];
+      fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+        if (!(this instanceof FakeVpcBinding)) {
+          throw new TypeError("Illegal invocation");
+        }
+        this.calls.push(input);
+        return mock.fetch(input, init);
+      }
+    }
+    const vpc = new FakeVpcBinding();
+    const client = OdooClient.fromBindings(
+      { ...bindings, ODOO_URL: "https://odoo.internal.example" },
+      { protocol: "json2", vpc },
+    );
+
+    await expect(client.searchRead("res.partner")).resolves.toEqual([
+      { id: 11 },
+    ]);
+    expect(vpc.calls).toEqual([
+      "https://odoo.internal.example/json/2/res.partner/search_read",
+    ]);
+    const headers = headersOf(mock.requests[0]!);
+    expect(headers.get("authorization")).toBe("bearer worker-secret");
+    expect(headers.get("x-odoo-database")).toBe("worker-db");
+    expect(mock.requests[0]?.init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("rejects vpc together with fetch, and a vpc value without fetch", () => {
+    const vpc = { fetch: makeFetch([]).fetch };
+    expect(() =>
+      OdooClient.fromBindings(bindings, { vpc, fetch: makeFetch([]).fetch }),
+    ).toThrow(new ConfigurationError("Use either vpc or fetch, not both"));
+    expect(() =>
+      OdooClient.fromBindings(bindings, {
+        vpc: {} as unknown as OdooVpcBinding,
+      }),
+    ).toThrow(ConfigurationError);
   });
 });

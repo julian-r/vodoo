@@ -57,3 +57,26 @@ Choose a protocol based on the deployed Odoo version:
 - `"jsonrpc"` targets Odoo 17–18.
 
 Custom `headers` are sent on every request in every protocol mode. This supports Cloudflare Access service-token headers without requiring consumers to instantiate transport classes.
+
+## Odoo in a private network (Workers VPC)
+
+A [Workers VPC](https://developers.cloudflare.com/workers-vpc/configuration/vpc-services/) binding sends requests through a Cloudflare Tunnel to a private Odoo. Pass the binding as the `vpc` option:
+
+```toml
+[[vpc_services]]
+binding = "ODOO"
+service_id = "<VPC_SERVICE_ID>"
+```
+
+```typescript
+const client = OdooClient.fromBindings(env, {
+  protocol: "json2",
+  vpc: env.ODOO,
+});
+```
+
+Vodoo sends every request through `env.ODOO.fetch()`. The host in `ODOO_URL` becomes the `Host` header and the TLS SNI name; the VPC Service configuration selects the target host and port. The `vpc` option cannot be combined with `fetch`.
+
+## Errors
+
+`TransportError` means that Odoo rejected the call; Odoo normally rolled it back. `UncertainOutcomeError` means that the outcome is unknown (timeout, network failure, a proxy 502/503/504, a redirect, a body that is not a valid Odoo response, or a broken Odoo database connection). Read the affected records before you send a write again. See [Exceptions](../api/exceptions.md#typescript-rejected-or-unknown-outcome).

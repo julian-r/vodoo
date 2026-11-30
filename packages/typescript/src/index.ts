@@ -2,6 +2,7 @@ export {
   OdooClient,
   type OdooClientOptions,
   type OdooProtocol,
+  type OdooVpcBinding,
   type OdooWorkerBindings,
   type OdooWorkerClientOptions,
 } from "./client.js";
@@ -49,7 +50,9 @@ export {
   RecordNotFoundError,
   RecordOperationError,
   TransportError,
+  UncertainOutcomeError,
   VodooError,
+  type UncertainOutcomeReason,
 } from "./errors.js";
 export {
   formatOdooDate,
@@ -117,6 +120,14 @@ export {
   type ProjectRecord,
   type ProjectStage,
 } from "./namespaces/projects.js";
+export {
+  SaleOrderNamespace,
+  type AdvancePaymentMethod,
+  type CreateInvoicesOptions,
+  type CreateSaleOrderValues,
+  type SaleOrderRecord,
+  type SaleOrderValues,
+} from "./namespaces/sale-orders.js";
 export {
   GROUP_DEFINITIONS,
   SecurityNamespace,

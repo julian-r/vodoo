@@ -54,3 +54,8 @@ dateFields:
   write_date: datetime
 fieldSets: {}
 operations: []
+customOperations:
+- name: post
+  description: Post draft account moves with action_post.
+  targets:
+  - typescript

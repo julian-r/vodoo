@@ -4,7 +4,7 @@ import type {
   SearchReadOptions,
 } from "./client-api.js";
 import { processContentValues } from "./content.js";
-import { ConfigurationError, VodooError } from "./errors.js";
+import { ConfigurationError, NetworkError, VodooError } from "./errors.js";
 import { AccountMoveNamespace } from "./namespaces/account-moves.js";
 import { ActivityNamespace } from "./namespaces/activities.js";
 import { CRMNamespace } from "./namespaces/crm.js";
@@ -13,6 +13,7 @@ import { GenericNamespace } from "./namespaces/generic.js";
 import { HelpdeskNamespace } from "./namespaces/helpdesk.js";
 import { KnowledgeNamespace } from "./namespaces/knowledge.js";
 import { ProjectNamespace } from "./namespaces/projects.js";
+import { SaleOrderNamespace } from "./namespaces/sale-orders.js";
 import { SecurityNamespace } from "./namespaces/security.js";
 import { TaskNamespace } from "./namespaces/tasks.js";
 import { TimerNamespace } from "./namespaces/timer.js";
@@ -52,6 +53,15 @@ export interface OdooClientOptions {
   sleep?: Sleep;
 }
 
+/**
+ * A Cloudflare Workers VPC binding (`vpc_services` or `vpc_networks` in the
+ * Wrangler configuration). Any Worker binding with this `fetch()` method,
+ * for example a service binding, also fits.
+ */
+export interface OdooVpcBinding {
+  fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
+}
+
 export interface OdooWorkerClientOptions {
   protocol?: OdooProtocol;
   defaultUserId?: number;
@@ -59,6 +69,13 @@ export interface OdooWorkerClientOptions {
   retry?: Partial<RetryConfig>;
   headers?: Readonly<Record<string, string>>;
   fetch?: FetchLike;
+  /**
+   * Send every Odoo request through this Workers VPC binding. `ODOO_URL`
+   * still gives the scheme, the `Host` header, the TLS SNI name, and the path.
+   * The VPC Service configuration selects the target host and port.
+   * Do not combine with `fetch`.
+   */
+  vpc?: OdooVpcBinding;
   sleep?: Sleep;
 }
 
@@ -81,6 +98,7 @@ export class OdooClient implements OdooClientApi {
   readonly tasks: TaskNamespace;
   readonly projects: ProjectNamespace;
   readonly accountMoves: AccountMoveNamespace;
+  readonly sale: SaleOrderNamespace;
   readonly activities: ActivityNamespace;
   readonly documents: DocumentNamespace;
   readonly knowledge: KnowledgeNamespace;
@@ -111,6 +129,7 @@ export class OdooClient implements OdooClientApi {
     this.tasks = new TaskNamespace(this);
     this.projects = new ProjectNamespace(this);
     this.accountMoves = new AccountMoveNamespace(this);
+    this.sale = new SaleOrderNamespace(this);
     this.activities = new ActivityNamespace(this);
     this.documents = new DocumentNamespace(this);
     this.knowledge = new KnowledgeNamespace(this);
@@ -152,7 +171,20 @@ export class OdooClient implements OdooClientApi {
     const clientOptions: OdooClientOptions = {
       protocol: options.protocol ?? "auto",
     };
+    if (options.vpc !== undefined && options.fetch !== undefined) {
+      throw new ConfigurationError("Use either vpc or fetch, not both");
+    }
     if (options.fetch !== undefined) clientOptions.fetch = options.fetch;
+    const vpc = options.vpc;
+    if (vpc !== undefined) {
+      if (typeof vpc?.fetch !== "function") {
+        throw new ConfigurationError(
+          "The vpc option must be a Worker binding with a fetch() method",
+        );
+      }
+      // Call fetch as a method: workerd rejects a detached binding method.
+      clientOptions.fetch = (input, init) => vpc.fetch(input, init);
+    }
     if (options.sleep !== undefined) clientOptions.sleep = options.sleep;
     return new OdooClient(config, clientOptions);
   }
@@ -361,7 +393,10 @@ export class OdooClient implements OdooClientApi {
       await json2.authenticate();
       return json2;
     } catch (error) {
-      if (!(error instanceof VodooError)) throw error;
+      // A network failure or timeout does not prove that JSON-2 is missing.
+      if (!(error instanceof VodooError) || error instanceof NetworkError) {
+        throw error;
+      }
       await json2.close();
       return new LegacyTransport(options);
     }

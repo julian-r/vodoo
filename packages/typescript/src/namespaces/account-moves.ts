@@ -1,5 +1,8 @@
 import type { OdooClientApi } from "../client-api.js";
-import { GeneratedAccountMoveNamespace } from "../generated/account_moves.js";
+import {
+  ACCOUNT_MOVE_MODEL,
+  GeneratedAccountMoveNamespace,
+} from "../generated/account_moves.js";
 import type { Domain, OdooRecord } from "../types.js";
 import type { ListOptions } from "./domain.js";
 
@@ -69,5 +72,15 @@ export class AccountMoveNamespace extends GeneratedAccountMoveNamespace {
     fields?: readonly string[],
   ): Promise<AccountMoveRecord> {
     return (await super.get(recordId, fields)) as AccountMoveRecord;
+  }
+
+  /**
+   * Post draft moves (`action_post`). Returns Odoo's raw result. Read `state`
+   * to confirm the result: Odoo can return an action instead of posting.
+   */
+  post(moveIds: number | readonly number[]): Promise<unknown> {
+    return this.client.execute(ACCOUNT_MOVE_MODEL, "action_post", [
+      typeof moveIds === "number" ? [moveIds] : [...moveIds],
+    ]);
   }
 }

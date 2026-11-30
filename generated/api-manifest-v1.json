@@ -52,7 +52,15 @@
         "maxVersion": null
       },
       "generatedOperations": [],
-      "customOperations": []
+      "customOperations": [
+        {
+          "name": "post",
+          "description": "Post draft account moves with action_post.",
+          "targets": [
+            "typescript"
+          ]
+        }
+      ]
     },
     {
       "namespace": "activities",
@@ -450,6 +458,49 @@
             "asyncPython",
             "typescript",
             "swift"
+          ]
+        }
+      ]
+    },
+    {
+      "namespace": "sale_orders",
+      "className": "SaleOrder",
+      "model": "sale.order",
+      "capabilities": [
+        "crud",
+        "messaging",
+        "attachments"
+      ],
+      "availability": {
+        "module": "sale",
+        "editions": [
+          "community",
+          "enterprise"
+        ],
+        "minVersion": 17,
+        "maxVersion": null
+      },
+      "generatedOperations": [],
+      "customOperations": [
+        {
+          "name": "create",
+          "description": "Create a sale order (quotation).",
+          "targets": [
+            "typescript"
+          ]
+        },
+        {
+          "name": "confirm",
+          "description": "Confirm sale orders with action_confirm.",
+          "targets": [
+            "typescript"
+          ]
+        },
+        {
+          "name": "createInvoices",
+          "description": "Create invoices through the sale.advance.payment.inv wizard.",
+          "targets": [
+            "typescript"
           ]
         }
       ]

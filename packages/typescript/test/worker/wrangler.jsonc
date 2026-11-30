@@ -3,4 +3,6 @@
   "name": "vodoo-worker-smoke",
   "main": "./index.ts",
   "compatibility_date": "2026-09-20",
+  // Stands in for a Workers VPC binding: the same fetch() API, served by this Worker.
+  "services": [{ "binding": "ODOO", "service": "vodoo-worker-smoke" }],
 }

@@ -43,3 +43,11 @@ export function makeFetch(results: FetchResult[]): {
 export function headersOf(request: CapturedRequest): Headers {
   return new Headers(request.init.headers);
 }
+
+/** The body of Odoo `serialize_exception` (Odoo 17, 18, and 19). */
+export function odooException(
+  name: string,
+  message: string,
+): Record<string, unknown> {
+  return { name, message, arguments: [message], context: {}, debug: "" };
+}
