@@ -10,7 +10,10 @@ import {
   parseOdooDate,
   parseOdooDateTime,
 } from "../../src/dates.js";
-import { TransportError, transportErrorFromData } from "../../src/errors.js";
+import {
+  UncertainOutcomeError,
+  transportErrorFromData,
+} from "../../src/errors.js";
 import { HelpdeskNamespace } from "../../src/namespaces/helpdesk.js";
 import { RecordingClient } from "../../src/testing.js";
 import {
@@ -371,7 +374,8 @@ describe("shared cross-language conformance fixture", () => {
       });
       const result = transport.create("res.partner", { name: "Fixture" });
       if (scenario.expectError === true) {
-        await expect(result).rejects.toBeInstanceOf(TransportError);
+        // A 2xx answer means Odoo committed the call: the outcome is uncertain.
+        await expect(result).rejects.toBeInstanceOf(UncertainOutcomeError);
       } else {
         await expect(result).resolves.toBe(scenario.expect);
       }

@@ -52,6 +52,19 @@ try {
     url: "https://odoo.example.test/odoo/project.project/7",
     command: [6, 0, [2, 3]],
     date: "2026-09-20",
+    vpcRead: [{ id: 11, host: "odoo.internal.example" }],
+    vpcRejected: {
+      name: "OdooValidationError",
+      uncertain: false,
+      rejected: true,
+      reason: null,
+    },
+    vpcUncertain: {
+      name: "HttpStatusError",
+      uncertain: true,
+      rejected: false,
+      reason: "http_status",
+    },
   });
 } finally {
   const killGroup = (signal) => {

@@ -50,6 +50,33 @@ except VodooError:
     print("Something else went wrong")
 ```
 
+## TypeScript: rejected or unknown outcome
+
+The TypeScript SDK separates two cases. Use them to decide if a write can be sent again.
+
+- **Rejected:** `TransportError` and its `Odoo*Error` subclasses. Odoo answered with an error, and Odoo rolled back the transaction of the call.
+- **Unknown:** `UncertainOutcomeError`. Odoo can have applied the call. Read the affected records before you send the write again.
+
+```
+VodooError
+├── TransportError                 ← Odoo answered with an error (rolled back)
+│   └── OdooUserError …
+└── UncertainOutcomeError          ← outcome unknown; property `reason`
+    ├── NetworkError               ← reason "timeout" or "network"
+    └── HttpStatusError            ← reason "http_status"; property `status`
+```
+
+| `reason` | Cause |
+|----------|-------|
+| `"timeout"` | The request timed out or was aborted. |
+| `"network"` | `fetch()` threw, or the response body could not be read. |
+| `"http_status"` | A non-2xx response without an Odoo JSON error body, for example a proxy 502, 503, or 504, or an HTML page. |
+| `"invalid_response"` | A 2xx response with a body that is not JSON, a JSON-RPC body without `result` or `error`, or a `create` result that is not one record ID. |
+
+Both the JSON-2 and the legacy JSON-RPC transport use these classes. Vodoo retries only the read methods `search`, `search_read`, `read`, `fields_get`, and `name_search`, and only after a `NetworkError`. It never retries a write.
+
+The Python SDK does not have `UncertainOutcomeError`. In Python, timeouts and network failures raise the `httpx2` exceptions, and a JSON-2 non-2xx response raises `TransportError` with the HTTP status as `code`.
+
 ## Reference
 
 ::: vodoo.exceptions

@@ -1,0 +1,74 @@
+specVersion: 1
+namespace: sale_orders
+className: SaleOrder
+model: sale.order
+recordType: Sale Order
+capabilities:
+- crud
+- messaging
+- attachments
+availability:
+  module: sale
+  editions:
+  - community
+  - enterprise
+  minVersion: 17
+defaultFields:
+- id
+- name
+- partner_id
+- state
+- date_order
+- client_order_ref
+- origin
+- user_id
+- company_id
+- currency_id
+- amount_total
+- invoice_status
+defaultDetailFields:
+- id
+- name
+- partner_id
+- state
+- date_order
+- validity_date
+- commitment_date
+- client_order_ref
+- origin
+- user_id
+- company_id
+- currency_id
+- journal_id
+- amount_untaxed
+- amount_tax
+- amount_total
+- invoice_status
+- invoice_ids
+- order_line
+- note
+- create_date
+- write_date
+dateFields:
+  date_order: datetime
+  validity_date: date
+  commitment_date: datetime
+  start_date: date
+  next_invoice_date: date
+  create_date: datetime
+  write_date: datetime
+fieldSets: {}
+operations: []
+customOperations:
+- name: create
+  description: Create a sale order (quotation).
+  targets:
+  - typescript
+- name: confirm
+  description: Confirm sale orders with action_confirm.
+  targets:
+  - typescript
+- name: createInvoices
+  description: Create invoices through the sale.advance.payment.inv wizard.
+  targets:
+  - typescript

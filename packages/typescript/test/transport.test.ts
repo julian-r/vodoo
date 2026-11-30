@@ -3,10 +3,12 @@ import { describe, expect, it, vi } from "vitest";
 import { OdooClient } from "../src/client.js";
 import {
   AuthenticationError,
+  HttpStatusError,
   NetworkError,
   OdooAccessError,
   OdooValidationError,
   TransportError,
+  UncertainOutcomeError,
 } from "../src/errors.js";
 import {
   JSON2Transport,
@@ -206,6 +208,12 @@ describe("JSON2Transport", () => {
       await expect(
         transport.create("res.partner", { name: "Invalid" }),
       ).rejects.toThrow("Create returned an invalid record ID");
+      await expect(
+        new JSON2Transport({
+          ...config,
+          fetch: makeFetch([new Response(body, { status: 200 })]).fetch,
+        }).create("res.partner", { name: "Invalid" }),
+      ).rejects.toBeInstanceOf(UncertainOutcomeError);
     },
   );
 
@@ -223,10 +231,25 @@ describe("JSON2Transport", () => {
   });
 
   it("wraps authentication transport errors", async () => {
-    const mock = makeFetch([jsonResponse({ message: "bad key" }, 401)]);
+    const mock = makeFetch([
+      jsonResponse(
+        { name: "werkzeug.exceptions.Unauthorized", message: "bad key" },
+        401,
+      ),
+    ]);
     const transport = new JSON2Transport({ ...config, fetch: mock.fetch });
     await expect(transport.authenticate()).rejects.toBeInstanceOf(
       AuthenticationError,
+    );
+  });
+
+  it("does not turn a gateway failure into an authentication error", async () => {
+    const mock = makeFetch([
+      new Response("<html>Bad Gateway</html>", { status: 502 }),
+    ]);
+    const transport = new JSON2Transport({ ...config, fetch: mock.fetch });
+    await expect(transport.authenticate()).rejects.toBeInstanceOf(
+      HttpStatusError,
     );
   });
 
@@ -278,12 +301,27 @@ describe("JSON2Transport", () => {
     ).rejects.toBeInstanceOf(NetworkError);
     expect(network.requests).toHaveLength(1);
 
-    const http = makeFetch([jsonResponse({ message: "gateway" }, 503)]);
+    const http = makeFetch([
+      jsonResponse(
+        { name: "builtins.ValueError", message: "server error" },
+        500,
+      ),
+    ]);
     const readTransport = new JSON2Transport({ ...config, fetch: http.fetch });
     await expect(readTransport.read("res.partner", [1])).rejects.toBeInstanceOf(
       TransportError,
     );
     expect(http.requests).toHaveLength(1);
+
+    const gateway = makeFetch([jsonResponse({ message: "gateway" }, 503)]);
+    const gatewayTransport = new JSON2Transport({
+      ...config,
+      fetch: gateway.fetch,
+    });
+    await expect(
+      gatewayTransport.read("res.partner", [1]),
+    ).rejects.toBeInstanceOf(HttpStatusError);
+    expect(gateway.requests).toHaveLength(1);
   });
 });
 

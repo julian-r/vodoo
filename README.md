@@ -89,7 +89,9 @@ Python, TypeScript, and Swift provide the same non-CLI feature surface: generic 
 projects and tasks, CRM pipelines, activities, account moves, helpdesk, knowledge,
 documents, messaging, tags, attachments, security provisioning, and timers. TypeScript
 and Swift document APIs use native in-memory bytes (`Uint8Array` and `Data`); Python and
-async Python document upload/download operations use filesystem paths.
+async Python document upload/download operations use filesystem paths. TypeScript also has
+a `sale` namespace for sale orders and invoicing, `accountMoves.post`, a Workers VPC
+option, and `UncertainOutcomeError` for requests with an unknown outcome.
 
 ## Quick Start — CLI
 

@@ -27,6 +27,10 @@ export class RecordNotFoundError extends VodooError {
   }
 }
 
+/**
+ * Odoo answered the request with an error. Odoo rolled back the transaction
+ * of the call, so a rejected write did not change data.
+ */
 export class TransportError extends VodooError {
   override readonly name: string = "TransportError";
 
@@ -59,24 +63,68 @@ export class OdooValidationError extends OdooUserError {
   override readonly name = "OdooValidationError";
 }
 
-/** Raw fetch/stream/timeout failure. It intentionally is not a VodooError. */
-export class NetworkError extends Error {
-  override readonly name = "NetworkError";
+/** Why the outcome of a request is unknown. */
+export type UncertainOutcomeReason =
+  /** The request timed out or was aborted. */
+  | "timeout"
+  /** `fetch` failed, or the response body could not be read. */
+  | "network"
+  /** A non-2xx response without an Odoo JSON error body (for example a proxy 502). */
+  | "http_status"
+  /** A 2xx response whose body is not a valid Odoo response. */
+  | "invalid_response";
 
-  constructor(message: string, options?: ErrorOptions) {
+/**
+ * The request may or may not have been applied by Odoo.
+ *
+ * Vodoo did not receive an Odoo answer for the request: the request timed out,
+ * the network failed, a proxy or gateway answered instead of Odoo, or the body
+ * could not be parsed. A write can have been committed. Read the affected
+ * records before you send the write again.
+ *
+ * Compare {@link TransportError}: Odoo answered with an error, and Odoo rolled
+ * back the transaction of the call.
+ *
+ * Vodoo retries only allowlisted read methods after a {@link NetworkError}. It
+ * never retries a write.
+ */
+export class UncertainOutcomeError extends VodooError {
+  override readonly name: string = "UncertainOutcomeError";
+
+  constructor(
+    message: string,
+    readonly reason: UncertainOutcomeReason,
+    options?: ErrorOptions,
+  ) {
     super(message, options);
   }
 }
 
-/** HTTP status failure used by legacy JSON-RPC, matching httpx.raise_for_status(). */
-export class HttpStatusError extends Error {
+/** Timeout, abort, fetch failure, or failure to read the response body. */
+export class NetworkError extends UncertainOutcomeError {
+  override readonly name = "NetworkError";
+
+  constructor(
+    message: string,
+    options?: ErrorOptions,
+    reason: "timeout" | "network" = "network",
+  ) {
+    super(message, reason, options);
+  }
+}
+
+/**
+ * A non-2xx HTTP response without an Odoo JSON error body. Legacy JSON-RPC
+ * raises it for every non-2xx response, matching httpx `raise_for_status()`.
+ */
+export class HttpStatusError extends UncertainOutcomeError {
   override readonly name = "HttpStatusError";
 
   constructor(
     readonly status: number,
     readonly statusText: string,
   ) {
-    super(`HTTP ${status}${statusText ? ` ${statusText}` : ""}`);
+    super(`HTTP ${status}${statusText ? ` ${statusText}` : ""}`, "http_status");
   }
 }
 

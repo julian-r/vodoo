@@ -36,10 +36,19 @@ def test_namespace_specs_match_independent_json_schema() -> None:
         assert errors == [], f"{path}: {errors}"
 
 
+# Sale invoicing for Workers is intentionally TypeScript-only in this increment.
+_TYPESCRIPT_ONLY_OPERATIONS = {
+    ("account_moves", "post"),
+    ("sale_orders", "create"),
+    ("sale_orders", "confirm"),
+    ("sale_orders", "createInvoices"),
+}
+
+
 def test_checked_in_namespaces_are_current() -> None:
     root = Path.cwd()
     assert check_generated(root)
-    assert len(all_output_paths(root)) == 36
+    assert len(all_output_paths(root)) == 40
     assert set(OUTPUT_PATHS).issubset(all_output_paths(root))
     assert missing_custom_implementations(root) == ()
 
@@ -52,6 +61,8 @@ def test_swift_claims_every_declared_namespace_workflow() -> None:
             if spec["namespace"] == "project_tasks" and operation["name"] == "context":
                 # Context is intentionally Python/CLI-only in this increment.
                 assert set(operation["targets"]) == {"python", "asyncPython"}
+            elif (spec["namespace"], operation["name"]) in _TYPESCRIPT_ONLY_OPERATIONS:
+                assert operation["targets"] == ["typescript"]
             else:
                 assert "swift" in operation["targets"], f"{path}:{operation['name']}"
 

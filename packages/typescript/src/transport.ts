@@ -3,6 +3,7 @@ import {
   HttpStatusError,
   NetworkError,
   TransportError,
+  UncertainOutcomeError,
   transportErrorFromData,
 } from "./errors.js";
 import type {
@@ -120,6 +121,37 @@ function parseJson(text: string): unknown {
   return JSON.parse(text) as unknown;
 }
 
+/** Parse a 2xx body. A body that is not JSON is not an Odoo answer. */
+function parseSuccessBody(text: string): unknown {
+  try {
+    return parseJson(text);
+  } catch (error) {
+    throw new UncertainOutcomeError(
+      "Odoo response body is not valid JSON",
+      "invalid_response",
+      { cause: error },
+    );
+  }
+}
+
+/**
+ * Return the JSON-2 error body when it is an Odoo error. Odoo serializes every
+ * JSON-2 error with a string `name` (the exception class) and `message`.
+ */
+function odooJSON2ErrorBody(text: string): JsonObject | null {
+  let parsed: JsonObject | null;
+  try {
+    parsed = asJsonObject(parseJson(text));
+  } catch {
+    return null;
+  }
+  if (parsed === null || typeof parsed.message !== "string") return null;
+  const nested = asJsonObject(parsed.data);
+  return typeof parsed.name === "string" || typeof nested?.name === "string"
+    ? parsed
+    : null;
+}
+
 export abstract class OdooTransport implements OdooTransportApi {
   abstract readonly dialect: "jsonrpc" | "json2";
 
@@ -233,9 +265,11 @@ export abstract class OdooTransport implements OdooTransportApi {
       !Number.isSafeInteger(value) ||
       value <= 0
     ) {
-      throw new TransportError("Create returned an invalid record ID", -1, {
-        resultType: Array.isArray(value) ? "array" : typeof value,
-      });
+      // Odoo answered 2xx, so it committed the call; the created ID is unknown.
+      throw new UncertainOutcomeError(
+        `Create returned an invalid record ID (${Array.isArray(value) ? "array" : typeof value})`,
+        "invalid_response",
+      );
     }
     return value;
   }
@@ -305,17 +339,25 @@ export abstract class OdooTransport implements OdooTransportApi {
       try {
         text = await response.text();
       } catch (error) {
-        throw new NetworkError("Failed to read Odoo response", {
-          cause: error,
-        });
+        throw new NetworkError(
+          controller.signal.aborted
+            ? "Odoo request timed out while reading the response"
+            : "Failed to read Odoo response",
+          { cause: error },
+          controller.signal.aborted ? "timeout" : "network",
+        );
       }
       return { response, text };
     } catch (error) {
       if (error instanceof NetworkError) throw error;
-      const message = controller.signal.aborted
-        ? "Odoo request timed out"
-        : "Odoo network error";
-      throw new NetworkError(message, { cause: error });
+      if (controller.signal.aborted) {
+        throw new NetworkError(
+          "Odoo request timed out",
+          { cause: error },
+          "timeout",
+        );
+      }
+      throw new NetworkError("Odoo network error", { cause: error });
     } finally {
       globalThis.clearTimeout(timer);
     }
@@ -381,8 +423,13 @@ export class LegacyTransport extends OdooTransport {
     if (!response.ok) {
       throw new HttpStatusError(response.status, response.statusText);
     }
-    const payload = asJsonObject(parseJson(text));
-    if (payload === null) return undefined;
+    const payload = asJsonObject(parseSuccessBody(text));
+    if (payload === null || !("result" in payload || "error" in payload)) {
+      throw new UncertainOutcomeError(
+        "Odoo response is not a JSON-RPC result or error",
+        "invalid_response",
+      );
+    }
     const error = asJsonObject(payload.error);
     if (error !== null) {
       const data = asJsonObject(error.data);
@@ -461,24 +508,22 @@ export class JSON2Transport extends OdooTransport {
       },
     );
     if (!response.ok) {
-      let parsed: JsonObject | null = null;
-      try {
-        parsed = asJsonObject(parseJson(text));
-      } catch {
-        // Python falls back to the status-only message for an invalid error body.
+      const parsed = odooJSON2ErrorBody(text);
+      // No Odoo error body: a proxy or gateway answered, so Odoo may have run the call.
+      if (parsed === null) {
+        throw new HttpStatusError(response.status, response.statusText);
       }
-      const message =
-        typeof parsed?.message === "string"
-          ? parsed.message
-          : `HTTP ${response.status}`;
-      const nestedData = asJsonObject(parsed?.data);
+      const message = parsed.message as string;
+      const nestedData = asJsonObject(parsed.data);
       const data =
         nestedData !== null && Object.keys(nestedData).length > 0
           ? nestedData
           : parsed;
       throw transportErrorFromData(message, response.status, data);
     }
-    return parseJSON2Response(text);
+    // Odoo always answers JSON-2 with a JSON body; normalize it like Python.
+    const value = parseSuccessBody(text);
+    return value === false ? null : value;
   }
 }
 
