@@ -114,19 +114,22 @@ The documents namespace probes the running server's legacy `documents.folder` ve
 
 Every error tells you if Odoo rejected the call or if the outcome is unknown.
 
-| Error                                                                                                                                        | Meaning                                                                                  | Thrown when                                                                                                                  |
-| -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `TransportError` and its subclasses (`OdooUserError`, `OdooValidationError`, `OdooAccessError`, `OdooMissingError`, `OdooAccessDeniedError`) | **Rejected.** Odoo answered with an error. Odoo rolled back the transaction of the call. | JSON-2: a non-2xx response with an Odoo JSON error body (`name` and `message`). JSON-RPC: a response with an `error` member. |
-| `UncertainOutcomeError`                                                                                                                      | **Unknown.** Odoo can have applied the call.                                             | See the `reason` values below.                                                                                               |
+| Error                                                                                                                                        | Meaning                                                                                              | Thrown when                                                                                                                                                                            |
+| -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TransportError` and its subclasses (`OdooUserError`, `OdooValidationError`, `OdooAccessError`, `OdooMissingError`, `OdooAccessDeniedError`) | **Rejected.** Odoo answered with an error. Odoo normally rolled back the call (see the limit below). | JSON-2: a non-2xx response with an Odoo `serialize_exception` body (`name` as `module.Class`, `message`, `arguments`, `debug`). JSON-RPC: a `jsonrpc` response with an `error` object. |
+| `UncertainOutcomeError`                                                                                                                      | **Unknown.** Odoo can have applied the call.                                                         | See the `reason` values below.                                                                                                                                                         |
 
 `UncertainOutcomeError.reason` tells why the outcome is unknown:
 
 - `"timeout"`: the request timed out (`timeoutMs`) or was aborted. Class `NetworkError`.
 - `"network"`: `fetch()` threw, or the response body could not be read. Class `NetworkError`.
-- `"http_status"`: a non-2xx response without an Odoo JSON error body, for example a 502, 503, or 504 from a proxy, or an HTML error page. Class `HttpStatusError` with `status`.
-- `"invalid_response"`: a 2xx response with a body that is not JSON, a JSON-RPC body without `result` or `error`, or a `create` result that is not one record ID.
+- `"http_status"`: a non-2xx response without an Odoo error body. Examples: a 502, 503, or 504 from a proxy, an HTML error page, a WAF JSON body, or a 3xx redirect. Vodoo never follows a redirect (`redirect: "manual"`), because a followed 301/302/303 turns the POST into a GET. Class `HttpStatusError` with `status`.
+- `"invalid_response"`: a 2xx response with a body that is not JSON, a JSON-RPC body with a non-object `error` or without `result`, `error`, and `jsonrpc`, or a `create` result that is not one record ID.
+- `"commit_unknown"`: Odoo answered with `psycopg2.OperationalError` or `psycopg2.InterfaceError`. Its database connection broke, possibly during `COMMIT`. The `cause` is the `TransportError`.
 
 Both classes extend `VodooError`. `UncertainOutcomeError` does not extend `TransportError`, so a `catch` for rejections never catches an unknown outcome.
+
+Limit: Odoo runs post-commit hooks after `COMMIT`. If such a hook fails, Odoo answers with an error body although the data is committed. Vodoo cannot tell this case from a rejection. It is rare; for money flows, read the record state before you retry a rejected write.
 
 ```ts
 import { TransportError, UncertainOutcomeError } from "vodoo";
@@ -137,13 +140,26 @@ try {
   if (error instanceof UncertainOutcomeError) {
     // Unknown: read `state` of the order before you send the write again.
   } else if (error instanceof TransportError) {
-    // Rejected: Odoo rolled back the call; nothing changed.
+    // Rejected: Odoo answered with an error and normally rolled back the call.
   }
   throw error;
 }
 ```
 
 With `protocol: "auto"`, a `NetworkError` during detection stops the detection. Other errors, including `HttpStatusError`, select legacy JSON-RPC, as before.
+
+### Breaking changes in 5.0.0
+
+Version 5.0.0 changes how the TypeScript SDK reports errors. Python and Swift do not change.
+
+- `NetworkError` and `HttpStatusError` now extend `UncertainOutcomeError` and so `VodooError`. Before, they extended only `Error`. A `catch` for `VodooError` now also catches timeouts, network failures, and HTTP status errors.
+- JSON-2: a non-2xx response without an Odoo error body is now `HttpStatusError`, not `TransportError`. A `catch` for `TransportError` no longer catches a proxy 502, 503, or 504 or a WAF response. Catch `UncertainOutcomeError` for these.
+- JSON-2: an Odoo error body must now have the full `serialize_exception` shape. A JSON body with only `name` and `message` is now `HttpStatusError`.
+- A 2xx body that is not JSON (or is empty) now throws `UncertainOutcomeError` (`invalid_response`). Before, JSON-2 returned the raw text as a string.
+- An invalid `create` result now throws `UncertainOutcomeError` (`invalid_response`), not `TransportError`.
+- Legacy JSON-RPC: a body with a non-object `error`, or without `result`, `error`, and `jsonrpc`, now throws `UncertainOutcomeError` (`invalid_response`). Before, it resolved to `undefined`. A method that returns `None` now resolves to `null`, not `undefined`.
+- `psycopg2.OperationalError` and `psycopg2.InterfaceError` from Odoo are now `UncertainOutcomeError` (`commit_unknown`), not `TransportError`.
+- Redirects are no longer followed. A 3xx response is now `HttpStatusError` with the 3xx `status`. Set `ODOO_URL` to the final URL of Odoo.
 
 ## Sale orders and invoices
 

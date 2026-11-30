@@ -28,8 +28,11 @@ export class RecordNotFoundError extends VodooError {
 }
 
 /**
- * Odoo answered the request with an error. Odoo rolled back the transaction
- * of the call, so a rejected write did not change data.
+ * Odoo answered the request with an error. Odoo normally rolls back the
+ * transaction of the call. Exception: when a post-commit hook of Odoo fails
+ * after `COMMIT`, Odoo reports the error although the data is committed.
+ * Vodoo cannot detect this case. A broken database connection is reported as
+ * {@link UncertainOutcomeError} (`commit_unknown`) instead.
  */
 export class TransportError extends VodooError {
   override readonly name: string = "TransportError";
@@ -72,18 +75,24 @@ export type UncertainOutcomeReason =
   /** A non-2xx response without an Odoo JSON error body (for example a proxy 502). */
   | "http_status"
   /** A 2xx response whose body is not a valid Odoo response. */
-  | "invalid_response";
+  | "invalid_response"
+  /**
+   * Odoo answered with `psycopg2.OperationalError` or
+   * `psycopg2.InterfaceError`: its database connection broke, possibly
+   * during `COMMIT`.
+   */
+  | "commit_unknown";
 
 /**
  * The request may or may not have been applied by Odoo.
  *
- * Vodoo did not receive an Odoo answer for the request: the request timed out,
- * the network failed, a proxy or gateway answered instead of Odoo, or the body
- * could not be parsed. A write can have been committed. Read the affected
- * records before you send the write again.
+ * Vodoo did not receive a definite Odoo answer for the request: the request
+ * timed out, the network failed, a proxy or gateway answered instead of Odoo
+ * (including a redirect, which Vodoo never follows), the body could not be
+ * parsed, or Odoo lost its database connection. A write can have been
+ * committed. Read the affected records before you send the write again.
  *
- * Compare {@link TransportError}: Odoo answered with an error, and Odoo rolled
- * back the transaction of the call.
+ * Compare {@link TransportError}: Odoo answered with an error.
  *
  * Vodoo retries only allowlisted read methods after a {@link NetworkError}. It
  * never retries a write.
@@ -114,8 +123,8 @@ export class NetworkError extends UncertainOutcomeError {
 }
 
 /**
- * A non-2xx HTTP response without an Odoo JSON error body. Legacy JSON-RPC
- * raises it for every non-2xx response, matching httpx `raise_for_status()`.
+ * A non-2xx HTTP response without an Odoo JSON error body, including a 3xx
+ * redirect. Legacy JSON-RPC raises it for every non-2xx response.
  */
 export class HttpStatusError extends UncertainOutcomeError {
   override readonly name = "HttpStatusError";

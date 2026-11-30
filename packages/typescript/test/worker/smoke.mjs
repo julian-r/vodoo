@@ -65,6 +65,12 @@ try {
       rejected: false,
       reason: "http_status",
     },
+    vpcRedirect: {
+      name: "HttpStatusError",
+      uncertain: true,
+      rejected: false,
+      reason: "http_status",
+    },
   });
 } finally {
   const killGroup = (signal) => {

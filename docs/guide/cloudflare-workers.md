@@ -79,4 +79,4 @@ Vodoo sends every request through `env.ODOO.fetch()`. The host in `ODOO_URL` bec
 
 ## Errors
 
-`TransportError` means that Odoo rejected the call and rolled it back. `UncertainOutcomeError` means that the outcome is unknown (timeout, network failure, a proxy 502/503/504, or a body that is not a valid Odoo response). Read the affected records before you send a write again. See [Exceptions](../api/exceptions.md#typescript-rejected-or-unknown-outcome).
+`TransportError` means that Odoo rejected the call; Odoo normally rolled it back. `UncertainOutcomeError` means that the outcome is unknown (timeout, network failure, a proxy 502/503/504, a redirect, a body that is not a valid Odoo response, or a broken Odoo database connection). Read the affected records before you send a write again. See [Exceptions](../api/exceptions.md#typescript-rejected-or-unknown-outcome).

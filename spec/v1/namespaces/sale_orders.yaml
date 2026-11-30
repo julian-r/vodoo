@@ -1,3 +1,6 @@
+# TypeScript-only in this increment. The generator writes every namespace for
+# every target, so Python and Swift also get an unattached
+# GeneratedSaleOrderNamespace base class; their clients do not expose it yet.
 specVersion: 1
 namespace: sale_orders
 className: SaleOrder

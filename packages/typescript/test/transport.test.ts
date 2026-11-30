@@ -17,7 +17,12 @@ import {
   parseJSON2Response,
   parseNameSearch,
 } from "../src/transport.js";
-import { headersOf, jsonResponse, makeFetch } from "./helpers.js";
+import {
+  headersOf,
+  jsonResponse,
+  makeFetch,
+  odooException,
+} from "./helpers.js";
 
 const config = {
   url: "https://odoo.example.com/",
@@ -233,7 +238,7 @@ describe("JSON2Transport", () => {
   it("wraps authentication transport errors", async () => {
     const mock = makeFetch([
       jsonResponse(
-        { name: "werkzeug.exceptions.Unauthorized", message: "bad key" },
+        odooException("werkzeug.exceptions.Unauthorized", "bad key"),
         401,
       ),
     ]);
@@ -258,7 +263,7 @@ describe("JSON2Transport", () => {
       jsonResponse(
         {
           message: "invalid",
-          data: { name: "odoo.exceptions.ValidationError", message: "invalid" },
+          data: odooException("odoo.exceptions.ValidationError", "invalid"),
         },
         422,
       ),
@@ -302,10 +307,7 @@ describe("JSON2Transport", () => {
     expect(network.requests).toHaveLength(1);
 
     const http = makeFetch([
-      jsonResponse(
-        { name: "builtins.ValueError", message: "server error" },
-        500,
-      ),
+      jsonResponse(odooException("builtins.ValueError", "server error"), 500),
     ]);
     const readTransport = new JSON2Transport({ ...config, fetch: http.fetch });
     await expect(readTransport.read("res.partner", [1])).rejects.toBeInstanceOf(

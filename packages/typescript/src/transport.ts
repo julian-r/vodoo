@@ -135,9 +135,22 @@ function parseSuccessBody(text: string): unknown {
 }
 
 /**
- * Return the JSON-2 error body when it is an Odoo error. Odoo serializes every
- * JSON-2 error with a string `name` (the exception class) and `message`.
+ * True for the body of Odoo `serialize_exception` (Odoo 17, 18, and 19): a
+ * `module.Class` `name`, a string `message`, and the keys `arguments` and
+ * `debug`. A gateway, WAF, or load balancer JSON error does not have this shape.
  */
+function isSerializedOdooException(value: JsonObject | null): boolean {
+  return (
+    value !== null &&
+    typeof value.name === "string" &&
+    value.name.includes(".") &&
+    typeof value.message === "string" &&
+    "arguments" in value &&
+    "debug" in value
+  );
+}
+
+/** Return the JSON-2 error body when it is an Odoo error, else null. */
 function odooJSON2ErrorBody(text: string): JsonObject | null {
   let parsed: JsonObject | null;
   try {
@@ -145,11 +158,43 @@ function odooJSON2ErrorBody(text: string): JsonObject | null {
   } catch {
     return null;
   }
-  if (parsed === null || typeof parsed.message !== "string") return null;
-  const nested = asJsonObject(parsed.data);
-  return typeof parsed.name === "string" || typeof nested?.name === "string"
-    ? parsed
-    : null;
+  if (isSerializedOdooException(parsed)) return parsed;
+  if (
+    typeof parsed?.message === "string" &&
+    isSerializedOdooException(asJsonObject(parsed.data))
+  ) {
+    return parsed;
+  }
+  return null;
+}
+
+/**
+ * Odoo exceptions that can come from a failed `COMMIT`: the connection to
+ * PostgreSQL broke, so the commit can have happened. Odoo still answers with
+ * an error body. Subclasses such as `psycopg2.errors.SerializationFailure`
+ * are rolled back and are not in this set.
+ */
+const COMMIT_UNKNOWN_EXCEPTIONS: ReadonlySet<string> = new Set([
+  "psycopg2.OperationalError",
+  "psycopg2.InterfaceError",
+]);
+
+/** Throw an Odoo error as a rejection, or as uncertain after a commit failure. */
+function throwOdooError(
+  message: string,
+  code: number,
+  data: JsonObject | null,
+): never {
+  const error = transportErrorFromData(message, code, data);
+  const name = typeof data?.name === "string" ? data.name : "";
+  if (COMMIT_UNKNOWN_EXCEPTIONS.has(name)) {
+    throw new UncertainOutcomeError(
+      `Odoo lost its database connection; the call can be committed: ${message}`,
+      "commit_unknown",
+      { cause: error },
+    );
+  }
+  throw error;
 }
 
 export abstract class OdooTransport implements OdooTransportApi {
@@ -333,6 +378,8 @@ export abstract class OdooTransport implements OdooTransportApi {
     try {
       const response = await this.fetchImplementation(url, {
         ...init,
+        // A followed 301/302/303 turns the POST into a GET. Never follow.
+        redirect: "manual",
         signal: controller.signal,
       });
       let text: string;
@@ -424,13 +471,21 @@ export class LegacyTransport extends OdooTransport {
       throw new HttpStatusError(response.status, response.statusText);
     }
     const payload = asJsonObject(parseSuccessBody(text));
-    if (payload === null || !("result" in payload || "error" in payload)) {
+    // A present `error` must be an object. Odoo omits `result` when the
+    // method returns None: a `jsonrpc: "2.0"` envelope without it is a success.
+    const error = asJsonObject(payload?.error);
+    if (
+      payload === null ||
+      ("error" in payload && error === null) ||
+      (!("error" in payload) &&
+        !("result" in payload) &&
+        payload.jsonrpc !== "2.0")
+    ) {
       throw new UncertainOutcomeError(
         "Odoo response is not a JSON-RPC result or error",
         "invalid_response",
       );
     }
-    const error = asJsonObject(payload.error);
     if (error !== null) {
       const data = asJsonObject(error.data);
       const code = typeof error.code === "number" ? error.code : -1;
@@ -438,9 +493,9 @@ export class LegacyTransport extends OdooTransport {
         typeof error.message === "string" ? error.message : "Unknown error";
       const message =
         typeof data?.message === "string" ? data.message : fallback;
-      throw transportErrorFromData(message, code, data);
+      throwOdooError(message, code, data);
     }
-    return payload.result;
+    return payload.result ?? null;
   }
 }
 
@@ -519,7 +574,7 @@ export class JSON2Transport extends OdooTransport {
         nestedData !== null && Object.keys(nestedData).length > 0
           ? nestedData
           : parsed;
-      throw transportErrorFromData(message, response.status, data);
+      throwOdooError(message, response.status, data);
     }
     // Odoo always answers JSON-2 with a JSON body; normalize it like Python.
     const value = parseSuccessBody(text);

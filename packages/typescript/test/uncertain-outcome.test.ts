@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { OdooClient } from "../src/client.js";
 import {
@@ -16,7 +19,12 @@ import {
   type TransportOptions,
 } from "../src/transport.js";
 import type { FetchLike } from "../src/types.js";
-import { jsonResponse, makeFetch, type FetchResult } from "./helpers.js";
+import {
+  jsonResponse,
+  makeFetch,
+  odooException,
+  type FetchResult,
+} from "./helpers.js";
 
 const config = {
   url: "https://odoo.example.com/",
@@ -197,7 +205,7 @@ describe("Odoo errors stay rejections", () => {
 
   it("maps an unknown JSON-2 server exception to a TransportError", async () => {
     const { transport } = transportFor("json2", [
-      jsonResponse({ name: "builtins.KeyError", message: "boom" }, 500),
+      jsonResponse(odooException("builtins.KeyError", "boom"), 500),
     ]);
     const error = await rejection(transport.write("sale.order", [1], {}));
     expect(error).toBeInstanceOf(TransportError);
@@ -226,6 +234,147 @@ describe("Odoo errors stay rejections", () => {
     expectUncertain(
       await rejection(transport.write("sale.order", [1], {})),
       "invalid_response",
+    );
+  });
+
+  it("returns null when Odoo omits result for a method that returns None", async () => {
+    const { transport } = transportFor("jsonrpc", [
+      jsonResponse({ jsonrpc: "2.0", id: null }),
+    ]);
+    await expect(
+      transport.executeKw("project.task", "action_timer_start", [[1]]),
+    ).resolves.toBeNull();
+  });
+
+  it.each([
+    { jsonrpc: "2.0", id: null, error: null },
+    { jsonrpc: "2.0", id: null, error: "gateway failure" },
+    { jsonrpc: "2.0", id: null, result: true, error: "gateway failure" },
+    { error: "boom" },
+  ])(
+    "reports a legacy envelope with a non-object error as uncertain: %j",
+    async (body) => {
+      const { transport } = transportFor("jsonrpc", [jsonResponse(body)]);
+      expectUncertain(
+        await rejection(transport.write("sale.order", [1], {})),
+        "invalid_response",
+      );
+    },
+  );
+
+  it.each([
+    ["Forbidden", 403],
+    ["werkzeug.exceptions.BadGateway", 502],
+  ])(
+    "does not take a gateway JSON body without the Odoo shape as a rejection: %s",
+    async (name, status) => {
+      // No `arguments` and `debug`, or no `module.Class` name: not serialize_exception.
+      const { transport } = transportFor("json2", [
+        jsonResponse({ name, message: "blocked" }, status),
+      ]);
+      expectUncertain(
+        await rejection(transport.write("sale.order", [1], {})),
+        "http_status",
+      );
+    },
+  );
+});
+
+describe.each(["json2", "jsonrpc"] as const)(
+  "database connection failures (%s)",
+  (dialect) => {
+    const answer = (name: string): Response =>
+      dialect === "json2"
+        ? jsonResponse(odooException(name, "connection lost"), 500)
+        : jsonResponse({
+            jsonrpc: "2.0",
+            id: null,
+            error: {
+              code: 200,
+              message: "Odoo Server Error",
+              data: odooException(name, "connection lost"),
+            },
+          });
+
+    it.each(["psycopg2.OperationalError", "psycopg2.InterfaceError"])(
+      "reports %s as uncertain (the COMMIT can have happened)",
+      async (name) => {
+        const { transport, requests } = transportFor(dialect, [answer(name)]);
+        const error = await rejection(transport.read("sale.order", [1]));
+        expectUncertain(error, "commit_unknown");
+        expect((error as Error).cause).toBeInstanceOf(TransportError);
+        expect(requests()).toBe(1);
+      },
+    );
+
+    it("keeps a serialization failure after Odoo's retries as a rejection", async () => {
+      const { transport } = transportFor(dialect, [
+        answer("psycopg2.errors.SerializationFailure"),
+      ]);
+      const error = await rejection(transport.write("sale.order", [1], {}));
+      expect(error).toBeInstanceOf(TransportError);
+      expect(error).not.toBeInstanceOf(UncertainOutcomeError);
+    });
+  },
+);
+
+describe("redirects with the real fetch", () => {
+  let server: Server;
+  let baseUrl: string;
+  const seen: string[] = [];
+
+  beforeAll(async () => {
+    server = createServer((request, response) => {
+      seen.push(`${request.method} ${request.url}`);
+      const status = /^\/(\d{3})\//u.exec(request.url ?? "")?.[1];
+      if (status !== undefined && request.url?.includes("/json") === true) {
+        response.writeHead(Number(status), { Location: "/target" });
+        response.end();
+        return;
+      }
+      // The redirect target answers like a successful Odoo call.
+      response.writeHead(200, { "Content-Type": "application/json" });
+      response.end(JSON.stringify({ jsonrpc: "2.0", id: null, result: true }));
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve),
+    );
+    baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+
+  afterAll(async () => {
+    await new Promise((resolve) => server.close(resolve));
+  });
+
+  describe.each(["json2", "jsonrpc"] as const)("%s", (dialect) => {
+    it.each([301, 302, 303, 307, 308])(
+      "does not follow a %i redirect of a write",
+      async (status) => {
+        seen.length = 0;
+        const options: TransportOptions = {
+          ...config,
+          url: `${baseUrl}/${status}`,
+          fetch: globalThis.fetch.bind(globalThis),
+        };
+        const transport =
+          dialect === "json2"
+            ? new JSON2Transport(options)
+            : new LegacyTransport(options);
+        if (transport instanceof LegacyTransport) {
+          // Authenticate is a redirect too; skip it with a known uid.
+          (transport as unknown as { uid: number }).uid = 7;
+        }
+        const error = await rejection(
+          transport.write("sale.order", [1], { origin: "x" }),
+        );
+        expectUncertain(error, "http_status");
+        expect((error as HttpStatusError).status).toBe(status);
+        expect(seen).toEqual([
+          dialect === "json2"
+            ? `POST /${status}/json/2/sale.order/write`
+            : `POST /${status}/jsonrpc`,
+        ]);
+      },
     );
   });
 });

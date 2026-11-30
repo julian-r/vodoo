@@ -29,8 +29,17 @@ function fakeOdoo(request: Request): Response {
         {
           name: "odoo.exceptions.ValidationError",
           message: "Missing customer",
+          arguments: ["Missing customer"],
+          context: {},
+          debug: "",
         },
         { status: 422 },
+      );
+    case "/json/2/sale.order/action_confirm":
+      // If followed, the redirect target answers 2xx like a successful call.
+      return Response.redirect(
+        new URL("/json/2/res.partner/search_read", url).toString(),
+        302,
       );
     default:
       return new Response("<html>Bad Gateway</html>", { status: 502 });
@@ -70,6 +79,7 @@ export default {
       vpcUncertain: await errorSummary(
         vpcClient.sale.set(1, { origin: "studio" }),
       ),
+      vpcRedirect: await errorSummary(vpcClient.sale.confirm(1)),
     });
   },
 };
