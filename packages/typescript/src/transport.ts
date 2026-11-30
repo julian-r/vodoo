@@ -170,13 +170,16 @@ function odooJSON2ErrorBody(text: string): JsonObject | null {
 
 /**
  * Odoo exceptions that can come from a failed `COMMIT`: the connection to
- * PostgreSQL broke, so the commit can have happened. Odoo still answers with
+ * PostgreSQL broke or the server shut down, so the commit can have happened. Odoo still answers with
  * an error body. Subclasses such as `psycopg2.errors.SerializationFailure`
  * are rolled back and are not in this set.
  */
 const COMMIT_UNKNOWN_EXCEPTIONS: ReadonlySet<string> = new Set([
   "psycopg2.OperationalError",
   "psycopg2.InterfaceError",
+  // OperationalError subclasses: the server ended the connection.
+  "psycopg2.errors.AdminShutdown",
+  "psycopg2.errors.CrashShutdown",
 ]);
 
 /** Throw an Odoo error as a rejection, or as uncertain after a commit failure. */

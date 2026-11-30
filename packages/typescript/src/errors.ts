@@ -77,9 +77,10 @@ export type UncertainOutcomeReason =
   /** A 2xx response whose body is not a valid Odoo response. */
   | "invalid_response"
   /**
-   * Odoo answered with `psycopg2.OperationalError` or
-   * `psycopg2.InterfaceError`: its database connection broke, possibly
-   * during `COMMIT`.
+   * Odoo answered with `psycopg2.OperationalError`,
+   * `psycopg2.InterfaceError`, `psycopg2.errors.AdminShutdown`, or
+   * `psycopg2.errors.CrashShutdown`: its database connection broke,
+   * possibly during `COMMIT`.
    */
   | "commit_unknown";
 

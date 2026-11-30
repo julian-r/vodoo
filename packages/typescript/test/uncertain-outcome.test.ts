@@ -296,7 +296,12 @@ describe.each(["json2", "jsonrpc"] as const)(
             },
           });
 
-    it.each(["psycopg2.OperationalError", "psycopg2.InterfaceError"])(
+    it.each([
+      "psycopg2.OperationalError",
+      "psycopg2.InterfaceError",
+      "psycopg2.errors.AdminShutdown",
+      "psycopg2.errors.CrashShutdown",
+    ])(
       "reports %s as uncertain (the COMMIT can have happened)",
       async (name) => {
         const { transport, requests } = transportFor(dialect, [answer(name)]);

@@ -125,7 +125,7 @@ Every error tells you if Odoo rejected the call or if the outcome is unknown.
 - `"network"`: `fetch()` threw, or the response body could not be read. Class `NetworkError`.
 - `"http_status"`: a non-2xx response without an Odoo error body. Examples: a 502, 503, or 504 from a proxy, an HTML error page, a WAF JSON body, or a 3xx redirect. Vodoo never follows a redirect (`redirect: "manual"`), because a followed 301/302/303 turns the POST into a GET. Class `HttpStatusError` with `status`.
 - `"invalid_response"`: a 2xx response with a body that is not JSON, a JSON-RPC body with a non-object `error` or without `result`, `error`, and `jsonrpc`, or a `create` result that is not one record ID.
-- `"commit_unknown"`: Odoo answered with `psycopg2.OperationalError` or `psycopg2.InterfaceError`. Its database connection broke, possibly during `COMMIT`. The `cause` is the `TransportError`.
+- `"commit_unknown"`: Odoo answered with `psycopg2.OperationalError`, `psycopg2.InterfaceError`, `psycopg2.errors.AdminShutdown`, or `psycopg2.errors.CrashShutdown`. Its database connection broke, possibly during `COMMIT`. The `cause` is the `TransportError`.
 
 Both classes extend `VodooError`. `UncertainOutcomeError` does not extend `TransportError`, so a `catch` for rejections never catches an unknown outcome.
 
@@ -158,7 +158,7 @@ Version 5.0.0 changes how the TypeScript SDK reports errors. Python and Swift do
 - A 2xx body that is not JSON (or is empty) now throws `UncertainOutcomeError` (`invalid_response`). Before, JSON-2 returned the raw text as a string.
 - An invalid `create` result now throws `UncertainOutcomeError` (`invalid_response`), not `TransportError`.
 - Legacy JSON-RPC: a body with a non-object `error`, or without `result`, `error`, and `jsonrpc`, now throws `UncertainOutcomeError` (`invalid_response`). Before, it resolved to `undefined`. A method that returns `None` now resolves to `null`, not `undefined`.
-- `psycopg2.OperationalError` and `psycopg2.InterfaceError` from Odoo are now `UncertainOutcomeError` (`commit_unknown`), not `TransportError`.
+- `psycopg2.OperationalError`, `psycopg2.InterfaceError`, `psycopg2.errors.AdminShutdown`, and `psycopg2.errors.CrashShutdown` from Odoo are now `UncertainOutcomeError` (`commit_unknown`), not `TransportError`.
 - Redirects are no longer followed. A 3xx response is now `HttpStatusError` with the 3xx `status`. Set `ODOO_URL` to the final URL of Odoo.
 
 ## Sale orders and invoices

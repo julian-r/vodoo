@@ -72,7 +72,7 @@ VodooError
 | `"network"` | `fetch()` threw, or the response body could not be read. |
 | `"http_status"` | A non-2xx response without an Odoo error body: a proxy 502, 503, or 504, an HTML page, a WAF JSON body, or a 3xx redirect. Vodoo never follows redirects. |
 | `"invalid_response"` | A 2xx response with a body that is not JSON, a JSON-RPC body with a non-object `error` or without `result`, `error`, and `jsonrpc`, or a `create` result that is not one record ID. |
-| `"commit_unknown"` | Odoo answered with `psycopg2.OperationalError` or `psycopg2.InterfaceError`: its database connection broke, possibly during `COMMIT`. |
+| `"commit_unknown"` | Odoo answered with `psycopg2.OperationalError`, `psycopg2.InterfaceError`, `psycopg2.errors.AdminShutdown`, or `psycopg2.errors.CrashShutdown`: its database connection broke, possibly during `COMMIT`. |
 
 An Odoo error body is the output of Odoo `serialize_exception`: `name` as `module.Class`, `message`, `arguments`, `context`, and `debug` (Odoo 17, 18, and 19). JSON-2 sends it as the body; JSON-RPC sends it as `error.data`. Other JSON bodies are not Odoo errors.
 
